@@ -25118,6 +25118,43 @@ TEST(RemapperHotkeyPipelineIssue563Test, RemappedModifiersTriggerComboHotkeysAnd
     EXPECT_EQ(ctrlLeftHits.load(), 0);
 }
 
+TEST(ConfigManagerConcurrencyRegressionTest, RapidInitializeShutdownNeverLosesConditionWakeup) {
+    using namespace tools3000::core;
+    auto& cfg = ConfigManager::instance();
+    const auto prevPath = cfg.configFilePath();
+    const auto tempDir = std::filesystem::temp_directory_path() /
+        (L"tools3000_cfg_shutdown_stress_" + std::to_wstring(GetCurrentProcessId()));
+    std::error_code ec;
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+
+    struct RestoreGuard {
+        std::filesystem::path prev;
+        std::filesystem::path tmp;
+        ~RestoreGuard() {
+            auto& c = ConfigManager::instance();
+            c.shutdown();
+            if (!prev.empty()) {
+                (void)c.initialize(prev.parent_path(), prev.filename().string());
+            }
+            std::error_code rmEc;
+            std::filesystem::remove_all(tmp, rmEc);
+        }
+    } guard{prevPath, tempDir};
+
+    // 连续高频启停 120 轮，精准放大线程刚启动进入 cv.wait 瞬间立即 shutdown 的竞态窗口，验证 0 lost-wakeup 死锁
+    for (int i = 0; i < 120; ++i) {
+        cfg.shutdown();
+        ASSERT_TRUE(cfg.initialize(tempDir, "config.json")) << "iteration=" << i;
+        if ((i % 3) == 0) {
+            cfg.set<int>("/general/stressCounter", i);
+        }
+        cfg.shutdown();
+    }
+    EXPECT_TRUE(cfg.initialize(tempDir, "config.json"));
+    EXPECT_EQ(cfg.get<int>("/general/stressCounter", -1), 117);
+}
+
 #include "test_i18n_overlay_v1722.inc"
 #include "test_auto_theme_v1722.inc"
 #include "test_seasonal_decorations_v1722.inc"
