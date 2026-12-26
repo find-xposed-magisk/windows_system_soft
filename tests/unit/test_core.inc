@@ -22465,14 +22465,20 @@ TEST(HotkeyReservedVkAndMaskGuardTest, RejectsReservedAndUnassignedVirtualKeysAc
     ASSERT_TRUE(oem102.has_value());
     EXPECT_EQ(oem102->virtualKey, static_cast<UINT>(VK_OEM_102));
 
-    // 5. 内部合成签名 SSOT 覆盖 T3KB / T3KR / T3PQ / T3KT 及 WindowKit T3FG
+    // 5. 内部纯控制/回放合成签名 SSOT 覆盖 T3KB / T3KR / T3PQ / T3KT 及 WindowKit T3FG，
+    //    并与键鼠映射逻辑按键产出签名 T3RO 严格分层隔离（Issue #563）
     EXPECT_TRUE(KeyboardHook::isInternalSyntheticKeyboardExtraInfo(KeyboardHook::kInternalKeyboardExtraInfoTag));
     EXPECT_TRUE(KeyboardHook::isInternalSyntheticKeyboardExtraInfo(0x54334B52u)); // T3KR
     EXPECT_TRUE(KeyboardHook::isInternalSyntheticKeyboardExtraInfo(0x54335051u)); // T3PQ
     EXPECT_TRUE(KeyboardHook::isInternalSyntheticKeyboardExtraInfo(0x54334B54u)); // T3KT
     EXPECT_TRUE(KeyboardHook::isInternalSyntheticKeyboardExtraInfo(0x54334647u)); // T3FG (WindowKit)
+    EXPECT_FALSE(KeyboardHook::isInternalSyntheticKeyboardExtraInfo(KeyboardHook::kRemapperOutputExtraInfoTag)); // T3RO 走分层热键管线
+    EXPECT_TRUE(KeyboardHook::isRemapperOutputExtraInfo(KeyboardHook::kRemapperOutputExtraInfoTag));
+    EXPECT_FALSE(KeyboardHook::isRemapperOutputExtraInfo(0x54334B52u));
+    EXPECT_FALSE(KeyboardHook::isRemapperOutputExtraInfo(KeyboardHook::kInternalKeyboardExtraInfoTag));
     EXPECT_FALSE(KeyboardHook::isInternalSyntheticKeyboardExtraInfo(0u));
     EXPECT_FALSE(KeyboardHook::isInternalSyntheticKeyboardExtraInfo(0x12345678u));
+    EXPECT_FALSE(KeyboardHook::isRemapperOutputExtraInfo(0u));
 }
 
 TEST(HotkeyReservedVkAndMaskGuardTest, NativeCaptureFilters0xE8MaskCapturesWinVAndRestoresCleanly) {
@@ -24618,6 +24624,498 @@ TEST(StarPromptPolicyTest, StarPromptIpcAndLocalEngagementPersistenceEndToEnd) {
     EXPECT_TRUE(s4.value("success", false));
     EXPECT_FALSE(s4.value("shouldShowBanner", true));
     EXPECT_EQ(s4.value("state", ""), "completed");
+}
+
+// -----------------------------------------------------------------------------
+// Issue #563 防回退回归套件：键鼠映射产物 (T3RO) 分层进入热键管线与防自循环/防统计污染门禁
+// -----------------------------------------------------------------------------
+
+TEST(RemapperHotkeyPipelineIssue563Test, RemappedPrintScreenTriggersWinPrtScConsumesPairedKeyUpAndSuppressesStartMenu) {
+    using namespace tools3000::core;
+    using tools3000::keyboard_remapper::kRemapperOutputTag;
+
+    SetEnvironmentVariableW(L"TOOLS3000_ALLOW_INJECTED_KEYBOARD", L"1");
+
+    WNDCLASSEXW wcex{};
+    wcex.cbSize = sizeof(wcex);
+    wcex.lpfnWndProc = DefWindowProcW;
+    wcex.hInstance = GetModuleHandleW(nullptr);
+    wcex.lpszClassName = L"Tools3000_Issue563DelayedCaptureTestWnd";
+    RegisterClassExW(&wcex);
+    HWND msgHwnd = CreateWindowExW(
+        0, wcex.lpszClassName, L"Issue563Test1", WS_POPUP,
+        0, 0, 10, 10, nullptr, nullptr, wcex.hInstance, nullptr);
+    ASSERT_NE(msgHwnd, nullptr);
+
+    auto& kh = KeyboardHook::instance();
+    auto& hm = HotkeyManager::instance();
+    constexpr const char* kHotkeyName = "Unit Test Issue563 Win+PrtSc Delayed Capture";
+
+    struct ScopedCleanup {
+        KeyboardHook& kh;
+        HotkeyManager& hm;
+        HWND hwnd;
+        const char* hkName;
+        ~ScopedCleanup() {
+            hm.unregisterHotkey(hkName);
+            kh.clearCallbacks();
+            kh.setPaused(false);
+            kh.setFullscreenSuspended(false);
+            kh.setRemoteSuspended(false);
+            kh.resetPhysicalModifierStateForTesting();
+            kh.uninstall();
+            MainThreadDispatcher::instance().shutdown();
+            if (hwnd) DestroyWindow(hwnd);
+        }
+    } cleanup{kh, hm, msgHwnd, kHotkeyName};
+
+    MainThreadDispatcher::instance().initialize(msgHwnd);
+    kh.clearCallbacks();
+    kh.setPaused(false);
+    kh.setFullscreenSuspended(false);
+    kh.setRemoteSuspended(false);
+    kh.resetPhysicalModifierStateForTesting();
+
+    auto pumpMsgs = []() {
+        MSG msg{};
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        MainThreadDispatcher::instance().drain();
+    };
+
+    std::atomic<int> delayedCaptureHits{0};
+    const auto winPrtSc = HotkeyDef::fromString("Win+PrintScreen");
+    ASSERT_TRUE(winPrtSc.has_value());
+    ASSERT_TRUE(hm.registerHotkey(kHotkeyName, *winPrtSc, [&delayedCaptureHits]() {
+        delayedCaptureHits.fetch_add(1, std::memory_order_relaxed);
+    }));
+
+    // 1. 物理按下 LWin + Remapper 映射产物 PrtSc (End -> PrtSc, 带 T3RO + LLKHF_INJECTED|LLKHF_EXTENDED)
+    ASSERT_TRUE(kh.injectTestKeyEvent(VK_LWIN, 0x5B, false));
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(
+        VK_SNAPSHOT, 0x37, false, LLKHF_INJECTED | LLKHF_EXTENDED, kRemapperOutputTag));
+    // 长按自动连发必须持续消费但绝不重复触发回调
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(
+        VK_SNAPSHOT, 0x37, false, LLKHF_INJECTED | LLKHF_EXTENDED, kRemapperOutputTag));
+    pumpMsgs();
+    EXPECT_EQ(delayedCaptureHits.load(), 1);
+    EXPECT_EQ(kh.winStartMenuSuppressCountForTesting(), 1u);
+
+    // 2. 配对 PrtSc KEYUP (T3RO) 必须被消费，绝不漏出裸 PrtSc 唤醒系统截图工具
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(
+        VK_SNAPSHOT, 0x37, true, LLKHF_INJECTED | LLKHF_EXTENDED, kRemapperOutputTag));
+    ASSERT_TRUE(kh.injectTestKeyEvent(VK_LWIN, 0x5B, true));
+    EXPECT_EQ(kh.physicalModifierBitsForTesting(), 0u);
+
+    // 3. 松开 Win 后的裸 PrtSc (T3RO) 不得误触发也不得残留卡滞
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(
+        VK_SNAPSHOT, 0x37, false, LLKHF_INJECTED | LLKHF_EXTENDED, kRemapperOutputTag));
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(
+        VK_SNAPSHOT, 0x37, true, LLKHF_INJECTED | LLKHF_EXTENDED, kRemapperOutputTag));
+    pumpMsgs();
+    EXPECT_EQ(delayedCaptureHits.load(), 1);
+
+    // 4. 反向松手顺序：先松物理 Win 再松映射键 End(->PrtSc)，配对 PrtSc KEYUP 依然干净消费，零粘滞
+    ASSERT_TRUE(kh.injectTestKeyEvent(VK_LWIN, 0x5B, false));
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(
+        VK_SNAPSHOT, 0x37, false, LLKHF_INJECTED | LLKHF_EXTENDED, kRemapperOutputTag));
+    ASSERT_TRUE(kh.injectTestKeyEvent(VK_LWIN, 0x5B, true));
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(
+        VK_SNAPSHOT, 0x37, true, LLKHF_INJECTED | LLKHF_EXTENDED, kRemapperOutputTag));
+    pumpMsgs();
+    EXPECT_EQ(delayedCaptureHits.load(), 2);
+    EXPECT_EQ(kh.winStartMenuSuppressCountForTesting(), 2u);
+    EXPECT_EQ(kh.physicalModifierBitsForTesting(), 0u);
+}
+
+TEST(RemapperHotkeyPipelineIssue563Test, RemapperOutputNeverReentersRemapperAndBlocksSyncRecursion) {
+    using namespace tools3000::core;
+    using tools3000::keyboard_remapper::KeyboardRemapper;
+    using tools3000::keyboard_remapper::kRemapperOutputTag;
+
+    SetEnvironmentVariableW(L"TOOLS3000_ALLOW_INJECTED_KEYBOARD", L"1");
+
+    auto& kh = KeyboardHook::instance();
+    auto& cfg = ConfigManager::instance();
+    const auto prevCfgPath = cfg.configFilePath();
+    std::error_code ec;
+    const auto tmpDir = std::filesystem::temp_directory_path(ec) /
+                        (L"t3k_issue563_noreenter_" + std::to_wstring(GetCurrentProcessId()));
+    std::filesystem::remove_all(tmpDir, ec);
+    std::filesystem::create_directories(tmpDir, ec);
+    ASSERT_TRUE(cfg.initialize(tmpDir, "config.json"));
+
+    struct ScopedCleanup {
+        KeyboardHook& kh;
+        std::filesystem::path prevPath;
+        std::filesystem::path dir;
+        ~ScopedCleanup() {
+            KeyboardRemapper::instance().setEnabled(false);
+            KeyboardRemapper::instance().shutdown();
+            kh.clearCallbacks();
+            kh.setPaused(false);
+            kh.resetPhysicalModifierStateForTesting();
+            kh.uninstall();
+            if (!prevPath.empty()) {
+                (void)ConfigManager::instance().initialize(
+                    prevPath.parent_path(), prevPath.filename().string());
+            } else {
+                ConfigManager::instance().shutdown();
+            }
+            std::error_code rmEc;
+            std::filesystem::remove_all(dir, rmEc);
+        }
+    } cleanup{kh, prevCfgPath, tmpDir};
+
+    kh.clearCallbacks();
+    kh.setPaused(false);
+    kh.resetPhysicalModifierStateForTesting();
+
+    // 1. KeyboardHook 绝不把 T3RO 路由回 lowLevelKeyInterceptor（含 F13-F24 扩展键）
+    std::atomic<int> lowLevelHits{0};
+    kh.setLowLevelKeyInterceptor([&lowLevelHits](const KBDLLHOOKSTRUCT&, WPARAM) -> bool {
+        lowLevelHits.fetch_add(1, std::memory_order_relaxed);
+        return true;
+    });
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(VK_SNAPSHOT, 0, false, LLKHF_INJECTED, kRemapperOutputTag));
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting('A', 0, false, LLKHF_INJECTED, kRemapperOutputTag));
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(VK_F13, 0, false, LLKHF_INJECTED, kRemapperOutputTag));
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(VK_F24, 0, false, LLKHF_INJECTED, kRemapperOutputTag));
+    EXPECT_EQ(lowLevelHits.load(), 0);
+
+    // 2. KeyboardRemapper 自身双保险拒绝 T3RO（防 A->B->A 无限重映射环路）
+    EXPECT_TRUE(KeyboardRemapper::isInternalInjectedExtraInfo(kRemapperOutputTag));
+    KBDLLHOOKSTRUCT f24RemapOut{};
+    f24RemapOut.vkCode = VK_F24;
+    f24RemapOut.flags = LLKHF_INJECTED;
+    f24RemapOut.dwExtraInfo = kRemapperOutputTag;
+    EXPECT_FALSE(KeyboardRemapper::shouldAcceptLowLevelKeyEvent(f24RemapOut));
+
+    auto& remapper = KeyboardRemapper::instance();
+    remapper.shutdown();
+    remapper.initialize();
+    const auto upd = remapper.updateSettings({
+        {"enabled", true},
+        {"keyRules", nlohmann::json::array({
+            {{"id", "swap-a"}, {"trigger", "A"}, {"targetType", "key"}, {"targetValue", "B"}, {"enabled", true}},
+            {{"id", "swap-b"}, {"trigger", "B"}, {"targetType", "key"}, {"targetValue", "A"}, {"enabled", true}},
+            {{"id", "f24-dis"}, {"trigger", "F24"}, {"targetType", "disabled"}, {"targetValue", ""}, {"enabled", true}},
+        })},
+    });
+    ASSERT_TRUE(upd.value("success", false));
+    remapper.updateForegroundProcess("notepad.exe");
+
+    KBDLLHOOKSTRUCT remappedB{};
+    remappedB.vkCode = 'B';
+    remappedB.flags = LLKHF_INJECTED;
+    remappedB.dwExtraInfo = kRemapperOutputTag;
+    EXPECT_FALSE(remapper.handleLowLevelKey(remappedB, WM_KEYDOWN));
+    EXPECT_FALSE(remapper.handleLowLevelKey(remappedB, WM_KEYUP));
+    EXPECT_FALSE(remapper.handleLowLevelKey(f24RemapOut, WM_KEYDOWN));
+
+    // 3. 同步重入深度守卫：处理 T3RO 期间若同步再派发 T3RO，内层必须立即熔断放行防递归死循环
+    std::atomic<int> overlayNavCalls{0};
+    bool innerConsumed = true;
+    kh.setOverlayNavInterceptor([&](DWORD vk, WPARAM wp, ModKey) -> bool {
+        if (wp != WM_KEYDOWN || vk != VK_F15) return false;
+        const int callIdx = overlayNavCalls.fetch_add(1, std::memory_order_relaxed);
+        if (callIdx == 0) {
+            innerConsumed = kh.dispatchRawKeyEventForTesting(
+                VK_F15, 0, false, LLKHF_INJECTED, kRemapperOutputTag);
+        }
+        return true;
+    });
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(VK_F15, 0, false, LLKHF_INJECTED, kRemapperOutputTag));
+    EXPECT_EQ(overlayNavCalls.load(), 1);
+    EXPECT_FALSE(innerConsumed);
+}
+
+TEST(RemapperHotkeyPipelineIssue563Test, RemapperOutputSkipsStatsTextExpanderDirectTypeAndKeycast) {
+    using namespace tools3000::core;
+    using tools3000::keyboard_remapper::kRemapperOutputTag;
+
+    SetEnvironmentVariableW(L"TOOLS3000_ALLOW_INJECTED_KEYBOARD", L"1");
+
+    auto& kh = KeyboardHook::instance();
+    auto& stats = StatsManager::instance();
+    auto& cfg = ConfigManager::instance();
+    const auto prevCfgPath = cfg.configFilePath();
+    std::error_code ec;
+    const auto tmpDir = std::filesystem::temp_directory_path(ec) /
+                        (L"t3k_issue563_observers_" + std::to_wstring(GetCurrentProcessId()));
+    std::filesystem::remove_all(tmpDir, ec);
+    std::filesystem::create_directories(tmpDir, ec);
+    ASSERT_TRUE(cfg.initialize(tmpDir, "config.json"));
+
+    struct ScopedCleanup {
+        KeyboardHook& kh;
+        StatsManager& stats;
+        std::filesystem::path prevPath;
+        std::filesystem::path dir;
+        ~ScopedCleanup() {
+            kh.clearCallbacks();
+            kh.setPaused(false);
+            kh.setCaptureOverlayVisible(false);
+            kh.resetPhysicalModifierStateForTesting();
+            kh.resetStatsRepeatFilter();
+            kh.uninstall();
+            stats.setCollectionEnabled(StatsManager::kDefaultCollectionEnabled);
+            stats.shutdown();
+            if (!prevPath.empty()) {
+                (void)ConfigManager::instance().initialize(
+                    prevPath.parent_path(), prevPath.filename().string());
+            } else {
+                ConfigManager::instance().shutdown();
+            }
+            std::error_code rmEc;
+            std::filesystem::remove_all(dir, rmEc);
+        }
+    } cleanup{kh, stats, prevCfgPath, tmpDir};
+
+    stats.shutdown();
+    stats.initialize();
+    stats.clearAll();
+    stats.setCollectionEnabled(true);
+
+    kh.clearCallbacks();
+    kh.setPaused(false);
+    kh.setCaptureOverlayVisible(false);
+    kh.resetPhysicalModifierStateForTesting();
+    kh.resetStatsRepeatFilter();
+
+    std::atomic<int> textExpanderHits{0};
+    std::atomic<int> directTypeHits{0};
+    std::atomic<int> explorerDirectTypeHits{0};
+    std::atomic<int> keycastHits{0};
+    std::atomic<int> hotkeyHits{0};
+
+    kh.setTextExpanderObserver([&textExpanderHits](const KBDLLHOOKSTRUCT&, WPARAM) -> bool {
+        textExpanderHits.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    });
+    kh.setDirectTypeInterceptor([&directTypeHits](const KBDLLHOOKSTRUCT&, WPARAM) -> bool {
+        directTypeHits.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    });
+    kh.setExplorerDirectTypeInterceptor([&explorerDirectTypeHits](const KBDLLHOOKSTRUCT&, WPARAM) -> bool {
+        explorerDirectTypeHits.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    });
+    kh.setKeycastKeyInfoCallback([&keycastHits](const KeycastKeyInfo&) {
+        keycastHits.fetch_add(1, std::memory_order_relaxed);
+    });
+    ASSERT_TRUE(kh.registerHookHotkey(
+        9563, HotkeyDef{ModKey::Win, VK_SNAPSHOT, false}, "Issue563.WinPrtSc",
+        [&hotkeyHits]() { hotkeyHits.fetch_add(1, std::memory_order_relaxed); }));
+
+    const uint64_t baselineKeys = stats.getTodayStats().totalKeys;
+
+    // 1. 普通映射键产出（带 LLKHF_INJECTED 以及防御性测试无 LLKHF_INJECTED 的 T3RO）均必须 0 污染观察层
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting('Q', 0x10, false, LLKHF_INJECTED, kRemapperOutputTag));
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting('Q', 0x10, true, LLKHF_INJECTED, kRemapperOutputTag));
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(VK_TAB, 0x0F, false, 0, kRemapperOutputTag));
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(VK_TAB, 0x0F, true, 0, kRemapperOutputTag));
+
+    // 2. 命中钩子热键的 Win + PrtSc (T3RO) 消费热键但不污染统计与 Keycast
+    ASSERT_TRUE(kh.injectTestKeyEvent(VK_LWIN, 0x5B, false));
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(
+        VK_SNAPSHOT, 0x37, false, LLKHF_INJECTED | LLKHF_EXTENDED, kRemapperOutputTag));
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(
+        VK_SNAPSHOT, 0x37, true, LLKHF_INJECTED | LLKHF_EXTENDED, kRemapperOutputTag));
+    ASSERT_TRUE(kh.injectTestKeyEvent(VK_LWIN, 0x5B, true));
+
+    // 仅上述 1 次物理 LWin 计入统计；全部 T3RO 产出必须 0 新增按键统计、0 TextExpander、0 DirectType、0 Keycast
+    EXPECT_EQ(stats.getTodayStats().totalKeys, baselineKeys + 1u);
+    EXPECT_EQ(textExpanderHits.load(), 0);
+    EXPECT_EQ(directTypeHits.load(), 0);
+    EXPECT_EQ(explorerDirectTypeHits.load(), 0);
+    EXPECT_EQ(keycastHits.load(), 0);
+}
+
+TEST(RemapperHotkeyPipelineIssue563Test, PureInternalSyntheticTagsRemainHardShortCircuited) {
+    using namespace tools3000::core;
+    using tools3000::keyboard_remapper::kRemapperInjectedTag;
+
+    SetEnvironmentVariableW(L"TOOLS3000_ALLOW_INJECTED_KEYBOARD", L"1");
+
+    WNDCLASSEXW wcex{};
+    wcex.cbSize = sizeof(wcex);
+    wcex.lpfnWndProc = DefWindowProcW;
+    wcex.hInstance = GetModuleHandleW(nullptr);
+    wcex.lpszClassName = L"Tools3000_Issue563InternalTagsWnd";
+    RegisterClassExW(&wcex);
+    HWND msgHwnd = CreateWindowExW(
+        0, wcex.lpszClassName, L"Issue563Test4", WS_POPUP,
+        0, 0, 10, 10, nullptr, nullptr, wcex.hInstance, nullptr);
+    ASSERT_NE(msgHwnd, nullptr);
+
+    auto& kh = KeyboardHook::instance();
+    struct ScopedCleanup {
+        KeyboardHook& kh;
+        HWND hwnd;
+        ~ScopedCleanup() {
+            kh.clearCallbacks();
+            kh.setPaused(false);
+            kh.resetPhysicalModifierStateForTesting();
+            kh.uninstall();
+            MainThreadDispatcher::instance().shutdown();
+            if (hwnd) DestroyWindow(hwnd);
+        }
+    } cleanup{kh, msgHwnd};
+
+    MainThreadDispatcher::instance().initialize(msgHwnd);
+    kh.clearCallbacks();
+    kh.setPaused(false);
+    kh.resetPhysicalModifierStateForTesting();
+
+    std::atomic<int> hits{0};
+    ASSERT_TRUE(kh.registerHookHotkey(
+        9564, HotkeyDef{ModKey::Win, VK_SNAPSHOT, false}, "Issue563.WinPrtSc",
+        [&hits]() { hits.fetch_add(1, std::memory_order_relaxed); }));
+    ASSERT_TRUE(kh.registerHookHotkey(
+        9565, HotkeyDef{ModKey::None, VK_F1, false}, "Issue563.F1",
+        [&hits]() { hits.fetch_add(1, std::memory_order_relaxed); }));
+
+    constexpr ULONG_PTR kPasteQueueTag = 0x54335051u;    // "T3PQ"
+    constexpr ULONG_PTR kTextExpanderTag = 0x54334B54u;  // "T3KT"
+    constexpr ULONG_PTR kWindowKitFgTag = 0x54334647u;   // "T3FG"
+
+    ASSERT_TRUE(kh.injectTestKeyEvent(VK_LWIN, 0x5B, false));
+    const uint8_t physBefore = kh.physicalModifierBitsForTesting();
+    ASSERT_NE(physBefore & KeyboardHook::kPhysBitLWin, 0u);
+
+    for (ULONG_PTR tag : {
+             KeyboardHook::kInternalKeyboardExtraInfoTag,
+             kRemapperInjectedTag,
+             kPasteQueueTag,
+             kTextExpanderTag,
+             kWindowKitFgTag}) {
+        // 纯内部合成标签必须入口 O(1) 硬短路，绝不触发热键，也绝不清除物理 Win 位图（保护软释放真态）
+        EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(VK_SNAPSHOT, 0x37, false, LLKHF_INJECTED, tag));
+        EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(VK_SNAPSHOT, 0x37, true, LLKHF_INJECTED, tag));
+        EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(VK_F1, 0x3B, false, LLKHF_INJECTED, tag));
+        EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(VK_LWIN, 0x5B, true, LLKHF_INJECTED, tag));
+        EXPECT_EQ(kh.physicalModifierBitsForTesting(), physBefore);
+    }
+
+    ASSERT_TRUE(kh.injectTestKeyEvent(VK_LWIN, 0x5B, true));
+    MSG msg{};
+    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    MainThreadDispatcher::instance().drain();
+    EXPECT_EQ(hits.load(), 0);
+}
+
+TEST(RemapperHotkeyPipelineIssue563Test, RemappedModifiersTriggerComboHotkeysAndStrippedModsDoNotBleed) {
+    using namespace tools3000::core;
+    using tools3000::keyboard_remapper::kRemapperOutputTag;
+
+    SetEnvironmentVariableW(L"TOOLS3000_ALLOW_INJECTED_KEYBOARD", L"1");
+
+    WNDCLASSEXW wcex{};
+    wcex.cbSize = sizeof(wcex);
+    wcex.lpfnWndProc = DefWindowProcW;
+    wcex.hInstance = GetModuleHandleW(nullptr);
+    wcex.lpszClassName = L"Tools3000_Issue563RemapModWnd";
+    RegisterClassExW(&wcex);
+    HWND msgHwnd = CreateWindowExW(
+        0, wcex.lpszClassName, L"Issue563Test5", WS_POPUP,
+        0, 0, 10, 10, nullptr, nullptr, wcex.hInstance, nullptr);
+    ASSERT_NE(msgHwnd, nullptr);
+
+    auto& kh = KeyboardHook::instance();
+    struct ScopedCleanup {
+        KeyboardHook& kh;
+        HWND hwnd;
+        ~ScopedCleanup() {
+            kh.clearCallbacks();
+            kh.setPaused(false);
+            kh.resetPhysicalModifierStateForTesting();
+            kh.uninstall();
+            MainThreadDispatcher::instance().shutdown();
+            if (hwnd) DestroyWindow(hwnd);
+        }
+    } cleanup{kh, msgHwnd};
+
+    MainThreadDispatcher::instance().initialize(msgHwnd);
+    kh.clearCallbacks();
+    kh.setPaused(false);
+    kh.resetPhysicalModifierStateForTesting();
+
+    auto pumpMsgs = []() {
+        MSG msg{};
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        MainThreadDispatcher::instance().drain();
+    };
+
+    std::atomic<int> ctrlSpaceHits{0};
+    std::atomic<int> leftCtrlF1Hits{0};
+    std::atomic<int> winPrtScHits{0};
+    std::atomic<int> plainLeftHits{0};
+    std::atomic<int> ctrlLeftHits{0};
+
+    ASSERT_TRUE(kh.registerHookHotkey(
+        9571, HotkeyDef{ModKey::Ctrl, VK_SPACE, false}, "Issue563.CtrlSpace",
+        [&ctrlSpaceHits]() { ctrlSpaceHits.fetch_add(1, std::memory_order_relaxed); }));
+    ASSERT_TRUE(kh.registerHookHotkey(
+        9572, HotkeyDef{ModKey::Ctrl, VK_F1, false, KeyboardHook::kPhysBitLCtrl}, "Issue563.LCtrlF1",
+        [&leftCtrlF1Hits]() { leftCtrlF1Hits.fetch_add(1, std::memory_order_relaxed); }));
+    ASSERT_TRUE(kh.registerHookHotkey(
+        9573, HotkeyDef{ModKey::Win, VK_SNAPSHOT, false}, "Issue563.WinPrtSc",
+        [&winPrtScHits]() { winPrtScHits.fetch_add(1, std::memory_order_relaxed); }));
+    ASSERT_TRUE(kh.registerHookHotkey(
+        9574, HotkeyDef{ModKey::None, VK_LEFT, false}, "Issue563.PlainLeft",
+        [&plainLeftHits]() { plainLeftHits.fetch_add(1, std::memory_order_relaxed); }));
+    ASSERT_TRUE(kh.registerHookHotkey(
+        9575, HotkeyDef{ModKey::Ctrl, VK_LEFT, false}, "Issue563.CtrlLeft",
+        [&ctrlLeftHits]() { ctrlLeftHits.fetch_add(1, std::memory_order_relaxed); }));
+
+    // 1. CapsLock -> LCtrl 映射修饰键组合触发 Ctrl+Space 与侧别限定 LCtrl+F1
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(VK_LCONTROL, 0x1D, false, LLKHF_INJECTED, kRemapperOutputTag));
+    EXPECT_NE(kh.physicalModifierBitsForTesting() & KeyboardHook::kPhysBitLCtrl, 0u);
+
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(VK_SPACE, 0x39, false, 0, 0));
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(VK_SPACE, 0x39, true, 0, 0));
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(VK_F1, 0x3B, false, 0, 0));
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(VK_F1, 0x3B, true, 0, 0));
+
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(VK_LCONTROL, 0x1D, true, LLKHF_INJECTED, kRemapperOutputTag));
+    EXPECT_EQ(kh.physicalModifierBitsForTesting(), 0u);
+    pumpMsgs();
+    EXPECT_EQ(ctrlSpaceHits.load(), 1);
+    EXPECT_EQ(leftCtrlF1Hits.load(), 1);
+
+    // 2. 双改键联动：CapsLock -> LWin 且 End -> PrtSc，组合触发 Win+PrtSc 并抑制开始菜单
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(VK_LWIN, 0x5B, false, LLKHF_INJECTED | LLKHF_EXTENDED, kRemapperOutputTag));
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(VK_SNAPSHOT, 0x37, false, LLKHF_INJECTED | LLKHF_EXTENDED, kRemapperOutputTag));
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(VK_SNAPSHOT, 0x37, true, LLKHF_INJECTED | LLKHF_EXTENDED, kRemapperOutputTag));
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(VK_LWIN, 0x5B, true, LLKHF_INJECTED | LLKHF_EXTENDED, kRemapperOutputTag));
+    pumpMsgs();
+    EXPECT_EQ(winPrtScHits.load(), 1);
+    EXPECT_EQ(kh.winStartMenuSuppressCountForTesting(), 1u);
+    EXPECT_EQ(kh.physicalModifierBitsForTesting(), 0u);
+
+    // 3. 源修饰键软释放隔离（如 Ctrl+H -> Left）：
+    //    物理 LCtrl 仍在 m_physicalModBits 且处于 softReleased 窗内，但逻辑 Ctrl 已被 Remapper 软释放；
+    //    此时发出的 Left (T3RO) 必须精准匹配纯 Left，绝不可把被剥离的 softMask 合并回来误触发 Ctrl+Left！
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(VK_LCONTROL, 0x1D, false, 0, 0));
+    ASSERT_NE(kh.physicalModifierBitsForTesting() & KeyboardHook::kPhysBitLCtrl, 0u);
+    kh.notifyModifiersSoftReleased(KeyboardHook::kModMaskCtrl);
+    ASSERT_NE(kh.softReleasedModifierMaskForTesting() & KeyboardHook::kModMaskCtrl, 0u);
+    // 逻辑 Ctrl 为 0（已被软释放），物理位和软释放掩码仍保留 Ctrl
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(VK_LEFT, 0x4B, false, LLKHF_INJECTED | LLKHF_EXTENDED, kRemapperOutputTag));
+    EXPECT_TRUE(kh.dispatchRawKeyEventForTesting(VK_LEFT, 0x4B, true, LLKHF_INJECTED | LLKHF_EXTENDED, kRemapperOutputTag));
+    EXPECT_FALSE(kh.dispatchRawKeyEventForTesting(VK_LCONTROL, 0x1D, true, 0, 0));
+    pumpMsgs();
+    EXPECT_EQ(plainLeftHits.load(), 1);
+    EXPECT_EQ(ctrlLeftHits.load(), 0);
 }
 
 #include "test_i18n_overlay_v1722.inc"
