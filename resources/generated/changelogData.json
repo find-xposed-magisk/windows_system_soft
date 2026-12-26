@@ -7,9 +7,9 @@
       "version": "1.7.24",
       "tag": "v1.7.24",
       "kind": "patch",
-      "publishedAt": "2026-12-26T23:07:31+08:00",
+      "publishedAt": "2026-12-26T23:53:01+08:00",
       "zh": {
-        "summary": "欢迎升级至 **Tools3000 v1.7.24**（以已发布的 **v1.7.23** 为对比基线）。本次版本重点解决 **4K HDR 录屏帧率瓶颈**、重构 **截图标注与贴图浮层纯净高对比质感（默认极净实底 + 可选高明度防脏毛玻璃）**、修复 **小贴图底部翻译条压图**，并集中交付了来自社区与用户反馈的十余项高频顺手改进（**`#536`**、**`#496`**、**`#549`**、**`#557`**、**`#559`–`#561`**、**`#563`**、**`#565`–`#568`**、**`#570`**、**`#571`**）：",
+        "summary": "欢迎升级至 **Tools3000 v1.7.24**（以已发布的 **v1.7.23** 为对比基线）。本次版本重点解决 **4K HDR 录屏帧率瓶颈**、重构 **截图标注与贴图浮层纯净高对比质感（默认极净实底 + 可选高明度防脏毛玻璃）**、修复 **小贴图底部翻译条压图**、**XYplorer 28.x 空格快速预览失灵** 与 **Windows 10 贴图 OCR 子进程内存暴涨滞留**，并集中交付了来自社区与用户反馈的十余项高频顺手改进（**`#536`**、**`#496`**、**`#549`**、**`#557`**、**`#559`–`#561`**、**`#563`**、**`#565`–`#568`**、**`#570`**、**`#571`**、**`#573`**、**`#577`**）：",
         "counts": {
           "feature": 0,
           "improvement": 4,
@@ -41,13 +41,14 @@
             ]
           },
           {
-            "title": "贴图、OCR 工作台与无痕识字体验打磨",
+            "title": "贴图、OCR 工作台、Win10 OCR 内存治理与无痕识字体验打磨",
             "category": "improvement",
             "attribution": {
               "issueNumber": 557,
-              "label": "#557 · #559 · #566 · #571"
+              "label": "#557 · #559 · #566 · #571 · #577"
             },
             "items": [
+              "**根治 Windows 10 截图贴图后 OCR 子进程内存暴涨与久占不放（`#577`）**：面向 Win10 自动回退 OpenCV DNN CPU 后端的用户，按需懒加载方向分类与超长行识别模型以压低推理峰值，识别完成后 2 秒即主动释放 OpenCV 内部数百 MB 卷积特征图缓存并向系统归还堆内存，自动模式闲置退场由 5 分钟缩短至 30 秒（完整保留用户自定义常驻时长与 Win11 DirectML GPU 0ms 热启）；同时将贴图后台自动静默 OCR 门槛收紧至 `2.0 MP`，大尺寸贴图改为首次悬停或主动点选识字/翻译时按需启动。",
               "**已翻译贴图底部切语/对照条外置停靠，彻底 0 压图（`#571`）**：将翻译贴图的语种切换与「原图 / 译图 / 复制 / 重译」控制条移至贴图底边外侧独立悬浮（自动避让备注条、顶部工具栏与屏幕边界，支持跨缝无缝悬停不闪烁），小尺寸翻译贴图不再被遮挡下半截译文。",
               "**文本贴图双轨智能拖出 & 全类贴图右键拖出（`#557`）**：拖动文本类贴图到桌面或文件夹自动生成 UTF-8 `.txt` 文件，拖进微信、QQ、浏览器或编辑器则智能转为纯文本粘贴，告别误发 `.txt` 附件；同时支持按住右键拖动任意贴图快速拖出（短按右键仍即时弹出右键菜单）。",
               "**OCR 跨框重叠字去重、点击行号整行删行与交互提纯（`#559`, `#566`, `#571`）**：自动消除相邻检测框边界偶发的重复字符；在 OCR 工作台点击行号即可整行选中并按退格/`Delete`（或 `Ctrl+Shift+K`）快速删行；纯文本页顶栏主按钮自适应显示「翻译文本 / 贴为文本」并移除重复次级按钮；选字悬浮条与无痕浮窗的「对照」更名为更直白的「工作台」，无痕 OCR 浮窗顶部胶囊空白区与窗口四周窄边框带现支持直接拖动移动窗口。"
@@ -65,14 +66,14 @@
               "**剪贴板键盘导航礼貌退让 & 拖图悬停预览防滞留（`#560`, `#567`）**：在窗外点击、切到其他软件或外部打字时自动退让释放 `Enter` / 方向键 / `Esc`，同时保留原生双击与拖放不抢焦；从剪贴板拖出图片时立即收起悬停预览大窗，杜绝预览滞留不消失。",
               "**鼠标手势同触发键滚轮与摇杆无缝连招（`#570`）**：按住触发键期间无需松手即可在滚轮手势与摇杆点击之间任意连续交替触发。",
               "**键鼠映射产物顺畅触发全局热键（`#563`）**：修复键位映射输出（如将 `End` 映射为 `PrtSc` 后按 `Win + End` 触发 `Win + PrtSc`）被热键层忽略的问题，并内置防死循环保护。",
-              "**QuickLook 多页 PDF / PPTX 左右悬浮按钮直达翻页（`#549`）**：预览多页 PDF 或演示文稿时，左右两侧大悬浮按钮直接用于上/下一页翻页，并在底部信息栏补齐紧凑的上/下一个文件切换按钮。",
+              "**QuickLook 多页 PDF / PPTX 翻页 & 修复 XYplorer 28.x 空格无反应（`#549`, `#573`）**：预览多页 PDF 或演示文稿时，左右两侧大悬浮按钮直接用于上/下一页翻页，并在底部信息栏补齐紧凑的上/下一个文件切换按钮；彻底修复 XYplorer 28.20/28.60 中按空格无法呼出 QuickLook 的问题（解除跨进程 `WM_COPYDATA` 同步回传阻塞、过滤隐藏/非焦点控件残留 Caret 误判、扩展 XYplorer 列表容器识别并完善 UIA 回退）。",
               "**截图偏好全量持久化、弹窗防拖选误关与受保护目录说明补全（`#496`，感谢 @whlvv；`#567`, `#568`）**：修复荧光笔矩形高亮模式、橡皮擦、特效画笔等 7 类子偏好未跨会话记忆的问题，并全面补齐设置页所有后端档位（含窗口分屏触发模式等）；修复在设置弹窗内拖选文字滑出边框松手导致弹窗误关的问题；完善迁移数据目录遇到系统目录、程序安装目录或用户主目录时的多语种清晰说明。"
             ]
           }
         ]
       },
       "en": {
-        "summary": "Welcome to **Tools3000 v1.7.24** (compared against **v1.7.23**). This release introduces **GPU-Accelerated 4K HDR Screen Recording**, adds **Configurable Capture & Pin Toolbar Surface Styles (Crisp Solid Default + High-Luminance Frosted Glass)** with upgraded foreground contrast, fixes **External Pin Translation Bars** so small translated pins are never occluded, and delivers a broad wave of workflow improvements across recording, pinning, clipboard history, OCR, mouse gestures, key remapping, and QuickLook (**`#536`**, **`#496`**, **`#549`**, **`#557`**, **`#559`–`#561`**, **`#563`**, **`#565`–`#568`**, **`#570`**, **`#571`**):",
+        "summary": "Welcome to **Tools3000 v1.7.24** (compared against **v1.7.23**). This release introduces **GPU-Accelerated 4K HDR Screen Recording**, adds **Configurable Capture & Pin Toolbar Surface Styles (Crisp Solid Default + High-Luminance Frosted Glass)** with upgraded foreground contrast, fixes **External Pin Translation Bars** so small translated pins are never occluded, fixes **XYplorer 28.x Spacebar QuickLook**, slashes **Windows 10 OpenCV CPU OCR Memory Footprint & Retention**, and delivers a broad wave of workflow improvements across recording, pinning, clipboard history, OCR, mouse gestures, key remapping, and QuickLook (**`#536`**, **`#496`**, **`#549`**, **`#557`**, **`#559`–`#561`**, **`#563`**, **`#565`–`#568`**, **`#570`**, **`#571`**, **`#573`**, **`#577`**):",
         "counts": {
           "feature": 0,
           "improvement": 4,
@@ -103,13 +104,14 @@
             ]
           },
           {
-            "title": "Pin Windows, OCR Workbench & Seamless Text Overlay Refinements",
+            "title": "Pin Windows, OCR Workbench, Win10 OCR Memory Governance & Seamless Text Overlay",
             "category": "improvement",
             "attribution": {
               "issueNumber": 557,
-              "label": "#557 · #559 · #566 · #571"
+              "label": "#557 · #559 · #566 · #571 · #577"
             },
             "items": [
+              "**Slashed Windows 10 OpenCV CPU OCR Memory Footprint & Fast Reclamation (`#577`)**: Fixed high memory retention (~450 MB) after pinning large screenshots on Windows 10 systems falling back to OpenCV DNN CPU — auxiliary orientation/long-line models are now lazy-loaded on demand, OpenCV activation caches and heap memory are proactively released 2 seconds after recognition completes, automatic idle worker exit tightens from 5 minutes to 30 seconds (preserving user overrides and Win11 DirectML GPU zero-latency warm standby), and large pins (`> 2.0 MP`) now defer automatic background OCR until first hover or explicit text action.",
               "**External Pin Translation Control Bar (`#571`)**: Moved the translated pin's language switcher / Original-Translated toggle bar outside the bottom edge of the pin window (smartly avoiding note captions, top toolbars, and screen edges) so small translated pins are never covered.",
               "**Smarter Text Pin Drag-Out & Universal Right-Drag Export (`#557`)**: Dragging a text pin into File Explorer or the desktop now drops a clean UTF-8 `.txt` file, while dragging into chat apps, browsers, or text editors transfers plain text directly instead of sending an unwanted `.txt` attachment; all pin windows now also support dragging out directly with the right mouse button (short right-click still opens the context menu immediately).",
               "**OCR Cross-Block Duplicate Removal, Row Selection Delete & Clearer Controls (`#559`, `#566`, `#571`)**: Automatically deduplicates overlapping characters split across adjacent detection boxes; clicking a line number in the OCR Workbench now selects the entire row for instant Backspace/Delete removal (or `Ctrl+Shift+K`); top-bar actions in Text view clearly adapt to **Translate Text** / **Pin as Text** without duplicate buttons; renamed the comparison button to **Workbench** and enabled dragging the seamless OCR overlay from capsule blank spaces and window edges."
@@ -127,7 +129,7 @@
               "**Polite Clipboard Keyboard Handoff & Zero-Stuck Hover Preview (`#560`, `#567`)**: Clicking outside, switching apps, or typing in another window automatically yields keyboard navigation so `Enter`, arrow keys, and `Esc` never get hijacked; dragging an image out of Clipboard History reliably dismisses its hover preview window.",
               "**Continuous Wheel & Rocker Combos in Mouse Gestures (`#570`)**: Holding the trigger button now lets you alternate seamlessly between wheel gestures and rocker clicks in a single continuous gesture without releasing the mouse button.",
               "**Remapped Keys Now Flow Cleanly into Global Hotkeys (`#563`)**: Output keys produced by Keyboard Remapper now trigger global hotkeys (such as remapping `End -> PrtSc` and pressing `Win + End` for `Win + PrtSc`) with built-in loop protection.",
-              "**Multi-Page PDF/PPTX Page Flipping in QuickLook (`#549`)**: Side floating arrows now flip pages in multi-page PDF and presentation previews, with compact previous/next file buttons placed cleanly in the bottom bar.",
+              "**Multi-Page PDF/PPTX Page Flipping & XYplorer 28.x Spacebar QuickLook Fix (`#549`, `#573`)**: Side floating arrows now flip pages in multi-page PDF and presentation previews with compact previous/next file buttons in the bottom bar; fixed Spacebar QuickLook failing inside XYplorer 28.x by allowing cross-process `WM_COPYDATA` reply reentry, filtering stale hidden/unfocused caret handles, and expanding XYplorer container class detection with UIA fallback.",
               "**Full Capture Preference Persistence, Modal Drag Guard & Clearer Data Directory Hints (`#496`, @whlvv; `#567`, `#568`)**: Persisted all 7 capture tool sub-preferences (including highlighter shape mode, eraser mode, and effect brush mode) across sessions, exposed every backend enum choice in Settings, prevented text drag-selection from accidentally closing modal dialogs, and clarified protected folder rules when migrating the data directory."
             ]
           }
