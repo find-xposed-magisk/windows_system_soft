@@ -37,17 +37,17 @@
 
 ## Download
 
-Current complete package: **0.1.3**. Each EXE runs directly; no installer, Python, Qt, or runtime is required. Choose the version by file name on mirrors; the GitHub attachments below are currently **v0.1.2**.
+Current complete package: **0.1.3**. Each EXE runs directly; no installer, Python, Qt, or runtime is required. Choose the version by file name on mirrors; the GitHub attachments below are currently **v0.1.3**.
 
 | Download | Notes |
 |---|---|
 | [Baidu Netdisk](https://pan.baidu.com/s/1mmNK-2tSO4c_0qTj_HCILA?pwd=0000) | Access code `0000` |
 | [Quark Drive](https://pan.quark.cn/s/b0bc1b050888) | Backup mirror for users in China |
-| [AkashaVeil-x64.exe](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.2/AkashaVeil-x64.exe) | Most Intel / AMD 64-bit PCs |
-| [AkashaVeil-x86.exe](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.2/AkashaVeil-x86.exe) | 32-bit Windows; also runs on 64-bit Windows |
-| [AkashaVeil-arm64.exe](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.2/AkashaVeil-arm64.exe) | Windows on ARM |
-| [Complete ZIP](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.2/AkashaVeil-0.1.2-windows-all.zip) | All architectures, offline docs, license, and checksums |
-| [SHA256SUMS.txt](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.2/SHA256SUMS.txt) | Checksums for release files |
+| [AkashaVeil-x64.exe](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.3/AkashaVeil-x64.exe) | Most Intel / AMD 64-bit PCs |
+| [AkashaVeil-x86.exe](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.3/AkashaVeil-x86.exe) | 32-bit Windows; also runs on 64-bit Windows |
+| [AkashaVeil-arm64.exe](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.3/AkashaVeil-arm64.exe) | Windows on ARM |
+| [Complete ZIP](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.3/AkashaVeil-0.1.3-windows-all.zip) | All architectures, offline docs, license, and checksums |
+| [SHA256SUMS.txt](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.3/SHA256SUMS.txt) | Checksums for release files |
 
 [All releases](https://github.com/Henglie/AkashaVeil/releases) · [Source repository](https://github.com/Henglie/AkashaVeil)
 

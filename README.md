@@ -40,17 +40,17 @@
 
 ## 快速下载
 
-当前完整包版本：**0.1.3**。下载后直接运行，不需要安装 Python、Qt 或运行库。网盘按文件名选择版本；下表 GitHub 附件目前为 **v0.1.2**。
+当前完整包版本：**0.1.3**。下载后直接运行，不需要安装 Python、Qt 或运行库。网盘按文件名选择版本；下表 GitHub 附件目前为 **v0.1.3**。
 
 | 下载 | 说明 |
 |---|---|
 | [百度网盘](https://pan.baidu.com/s/1mmNK-2tSO4c_0qTj_HCILA?pwd=0000) | 提取码 `0000` |
 | [夸克网盘](https://pan.quark.cn/s/b0bc1b050888) | 国内备用，打开后选择版本下载 |
-| [AkashaVeil-x64.exe](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.2/AkashaVeil-x64.exe) | 普通 Intel / AMD 64 位 Windows，优先选这个 |
-| [AkashaVeil-x86.exe](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.2/AkashaVeil-x86.exe) | 32 位 Windows，也能在 64 位 Windows 上跑 |
-| [AkashaVeil-arm64.exe](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.2/AkashaVeil-arm64.exe) | Windows on ARM |
-| [完整压缩包](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.2/AkashaVeil-0.1.2-windows-all.zip) | 三种架构、离线文档、许可和校验和 |
-| [SHA256SUMS.txt](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.2/SHA256SUMS.txt) | 文件校验值，介意完整性可以核对 |
+| [AkashaVeil-x64.exe](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.3/AkashaVeil-x64.exe) | 普通 Intel / AMD 64 位 Windows，优先选这个 |
+| [AkashaVeil-x86.exe](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.3/AkashaVeil-x86.exe) | 32 位 Windows，也能在 64 位 Windows 上跑 |
+| [AkashaVeil-arm64.exe](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.3/AkashaVeil-arm64.exe) | Windows on ARM |
+| [完整压缩包](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.3/AkashaVeil-0.1.3-windows-all.zip) | 三种架构、离线文档、许可和校验和 |
+| [SHA256SUMS.txt](https://github.com/Henglie/AkashaVeil/releases/download/v0.1.3/SHA256SUMS.txt) | 文件校验值，介意完整性可以核对 |
 
 [所有发行版本](https://github.com/Henglie/AkashaVeil/releases) · [源码仓库](https://github.com/Henglie/AkashaVeil)
 
