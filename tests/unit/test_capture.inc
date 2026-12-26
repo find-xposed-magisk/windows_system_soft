@@ -19358,12 +19358,14 @@ TEST(CaptureHistoryDiskBackedHydrationTest, DiskBackedZeroDuplicatePngAndLazyDec
 TEST(PinMemoryGovernorTest, AutoWarmupPolicyDefers4KAndManyPins) {
     using namespace tools3000::capture;
 
-    // 常规尺寸截图（1080p / 2K 局部）且桌面贴图数量 <= 6：允许上屏自动静默预热，保障 0ms 悬停划词体验
+    // 常规中小尺寸贴图（<= 2.0 MP）且桌面贴图数量 <= 6：允许上屏自动静默预热，保障 0ms 悬停划词体验
     EXPECT_FALSE(shouldDeferPinAutoWarmupOcr(1280, 720, 1));
-    EXPECT_FALSE(shouldDeferPinAutoWarmupOcr(1920, 1080, 6));
-    EXPECT_FALSE(shouldDeferPinAutoWarmupOcr(2560, 1440, 4));
+    EXPECT_FALSE(shouldDeferPinAutoWarmupOcr(1600, 1200, 6));
+    EXPECT_FALSE(shouldDeferPinAutoWarmupOcr(1600, 1250, 4));
 
-    // 4K 全屏巨图（8.29 MP > 3.8 MP）、超长滚动截图（h > 2000 且纵横比 > 1.5）或多贴图并存（> 6 张）：推迟自动预热
+    // > 2.0 MP 半屏/2K/4K 大图（含 #577 真实样本 2146x1562）、超长滚动截图（h > 2000 且纵横比 > 1.5）或多贴图（> 6 张）：推迟自动预热至首次悬停/点选
+    EXPECT_TRUE(shouldDeferPinAutoWarmupOcr(2146, 1562, 1));
+    EXPECT_TRUE(shouldDeferPinAutoWarmupOcr(2560, 1440, 4));
     EXPECT_TRUE(shouldDeferPinAutoWarmupOcr(3840, 2160, 1));
     EXPECT_TRUE(shouldDeferPinAutoWarmupOcr(1600, 3600, 1));
     EXPECT_TRUE(shouldDeferPinAutoWarmupOcr(1225, 3575, 1));
@@ -20472,6 +20474,14 @@ TEST(Win10DeepOcrFallbackTest, RealOpenCvDnnRunsPpOcrV6EndToEndWithoutWinMl) {
     }
     EXPECT_FALSE(deep.lastExtractFailed()) << "Win10 OpenCV DNN fallback must load and run PP-OCRv6 without error";
     EXPECT_FALSE(lines.empty()) << "Win10 OpenCV DNN fallback must recognize text lines on PP-OCRv6";
+
+    // #577 实机防回退：OpenCV DNN 路径调用 trimIdleMemory() 必须真实释放 cv::dnn::Net 内部激活图缓存，且再次识字可无损快速重载
+    EXPECT_TRUE(deep.isWarmAndLoaded());
+    deep.trimIdleMemory();
+    EXPECT_FALSE(deep.isWarmAndLoaded()) << "OpenCV DNN trimIdleMemory() must release cv::dnn::Net caches back to OS";
+    const auto linesReloaded = deep.extractText(sampleImg);
+    EXPECT_FALSE(deep.lastExtractFailed());
+    EXPECT_FALSE(linesReloaded.empty());
 }
 
 
@@ -20601,6 +20611,27 @@ TEST(OcrWorkerMemoryGovernanceTest, AdaptiveIdleTimeoutAndSoftTrimSchedule) {
     EXPECT_FALSE(shortTestSched.enableSoftTrim);
     EXPECT_EQ(shortTestSched.stage1Seconds, 10);
     EXPECT_EQ(shortTestSched.stage2Seconds, 0);
+}
+
+TEST(OcrWorkerMemoryGovernanceTest, OpenCvCpuBackendFastIdleExitAndExplicitUserOverrideIssue577) {
+    using namespace tools3000::worker;
+
+    // 1. 自动模式下的 OpenCV DNN CPU 后端：封顶收敛至 30s 快速退场归零（不再死占 450MB 挂满 5 分钟）
+    EXPECT_EQ(resolveBackendAdjustedOcrWorkerIdleSeconds(300, false, "opencv_dnn_cpu"), 30);
+    EXPECT_EQ(resolveBackendAdjustedOcrWorkerIdleSeconds(120, false, "opencv_dnn_cpu"), 30);
+    EXPECT_EQ(resolveBackendAdjustedOcrWorkerIdleSeconds(90, false, "opencv_dnn_cpu"), 30);
+    // 短测试超时（< 30s）绝不被放大
+    EXPECT_EQ(resolveBackendAdjustedOcrWorkerIdleSeconds(10, false, "opencv_dnn_cpu"), 10);
+
+    // 2. 用户显式自定义超时或会话常驻（0）：100% 尊重用户设定，不被覆盖
+    EXPECT_EQ(resolveBackendAdjustedOcrWorkerIdleSeconds(600, true, "opencv_dnn_cpu"), 600);
+    EXPECT_EQ(resolveBackendAdjustedOcrWorkerIdleSeconds(0, false, "opencv_dnn_cpu"), 0);
+    EXPECT_EQ(resolveBackendAdjustedOcrWorkerIdleSeconds(0, true, "opencv_dnn_cpu"), 0);
+
+    // 3. WinML DirectML GPU / WinML CPU 保持原有热保活周期，确保 Win11 0ms 热启不回归
+    EXPECT_EQ(resolveBackendAdjustedOcrWorkerIdleSeconds(300, false, "winml_dml_gpu"), 300);
+    EXPECT_EQ(resolveBackendAdjustedOcrWorkerIdleSeconds(300, false, "winml_cpu"), 300);
+    EXPECT_EQ(resolveBackendAdjustedOcrWorkerIdleSeconds(90, false, "winml_dml_gpu"), 90);
 }
 
 TEST(OcrWorkerMemoryGovernanceTest, DirectMlRecBucketLruEvictionPolicyAndCap) {

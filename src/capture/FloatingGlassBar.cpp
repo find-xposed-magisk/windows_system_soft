@@ -659,7 +659,7 @@ FloatingGlassBar::ThemePalette FloatingGlassBar::resolveThemePaletteForState(
 
         p.primaryText = D2D1::ColorF(248.0f / 255.0f, 250.0f / 255.0f, 252.0f / 255.0f, 0.98f);
         p.secondaryText = D2D1::ColorF(203.0f / 255.0f, 213.0f / 255.0f, 225.0f / 255.0f, 0.92f);
-        p.mutedText = D2D1::ColorF(148.0f / 255.0f, 163.0f / 255.0f, 184.0f / 255.0f, 0.88f);
+        p.mutedText = D2D1::ColorF(166.0f / 255.0f, 180.0f / 255.0f, 200.0f / 255.0f, 0.92f);
         p.iconDefault = D2D1::ColorF(228.0f / 255.0f, 232.0f / 255.0f, 240.0f / 255.0f, 0.92f);
         p.iconHover = D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f);
         p.divider = D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f);
@@ -722,10 +722,20 @@ FloatingGlassBar::ThemePalette FloatingGlassBar::resolveThemePaletteForState(
         : surfaceMaterial;
     p.panelBg = surfaceTint(isDark, resolvedMaterial);
     p.onAccent = contrastingInk(p.accent);
-    // 全档位强调文字 WCAG 对比度自适应保底（浅色压深 / 深色提亮，确保青/琥珀/亮蓝恒定 >= 5.5:1）
+    // 全档位强调文字 WCAG 对比度双向最差走廊底色保底：
+    // 深色按压纯白网页毛玻璃最亮上界 #282B33、浅色按压纯黑幕布毛玻璃最暗下界 #E6E9EE 与实底取最不利者校验，
+    // 确保无论纯黑/纯白背景与实底/毛玻璃均恒定 >= 5.5:1
+    const D2D1_COLOR_F corridorWorstBg = isDark
+        ? D2D1::ColorF(0x282B33u, 1.0f)
+        : D2D1::ColorF(0xE6E9EEu, 1.0f);
+    const D2D1_COLOR_F accentRefBg =
+        (isDark ? (srgbRelativeLuminance(corridorWorstBg) > srgbRelativeLuminance(p.panelBg))
+                : (srgbRelativeLuminance(corridorWorstBg) < srgbRelativeLuminance(p.panelBg)))
+            ? corridorWorstBg
+            : p.panelBg;
     p.accentText = ensureAccessibleAccentText(
         isDark ? p.accentText : D2D1::ColorF(rgb.r, rgb.g, rgb.b, 0.98f),
-        p.panelBg,
+        accentRefBg,
         isDark,
         5.5f);
     p.accentSubtle = p.accentSoftBg;
@@ -971,10 +981,21 @@ void FloatingGlassBar::drawGlassPanel(
                 const auto safeOuterRect = D2D1::RectF(
                     rect.left + 0.5f, rect.top + 0.5f, rect.right - 0.5f, rect.bottom - 0.5f);
                 const float safeR = (std::max)(1.0f, radius - 0.5f);
-                surfaceBrush->SetColor(
-                    isDark ? D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f)
-                           : D2D1::ColorF(15.0f / 255.0f, 23.0f / 255.0f, 42.0f / 255.0f, 0.13f));
-                rt->DrawRoundedRectangle(D2D1::RoundedRect(safeOuterRect, safeR, safeR), surfaceBrush.Get(), 1.0f);
+                if (isDark) {
+                    // 深色独立浮窗双环收边：内缩 1.4px 微白高光托起黑底 + 最外 0.5px 暗收边在纯白网页上干脆利落
+                    const auto innerHiRect = D2D1::RectF(
+                        rect.left + 1.4f, rect.top + 1.4f, rect.right - 1.4f, rect.bottom - 1.4f);
+                    if (innerHiRect.right > innerHiRect.left && innerHiRect.bottom > innerHiRect.top) {
+                        const float innerHiR = (std::max)(1.0f, radius - 1.4f);
+                        surfaceBrush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f));
+                        rt->DrawRoundedRectangle(D2D1::RoundedRect(innerHiRect, innerHiR, innerHiR), surfaceBrush.Get(), 1.0f);
+                    }
+                    surfaceBrush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.42f));
+                    rt->DrawRoundedRectangle(D2D1::RoundedRect(safeOuterRect, safeR, safeR), surfaceBrush.Get(), 1.0f);
+                } else {
+                    surfaceBrush->SetColor(D2D1::ColorF(15.0f / 255.0f, 23.0f / 255.0f, 42.0f / 255.0f, 0.13f));
+                    rt->DrawRoundedRectangle(D2D1::RoundedRect(safeOuterRect, safeR, safeR), surfaceBrush.Get(), 1.0f);
+                }
             } else {
                 const auto outerContourRect = D2D1::RectF(
                     rect.left - 0.45f, rect.top - 0.45f, rect.right + 0.45f, rect.bottom + 0.45f);
@@ -1084,10 +1105,19 @@ void FloatingGlassBar::drawGlassPanel(
         const auto safeOuterRect = D2D1::RectF(rect.left + 0.5f, rect.top + 0.5f, rect.right - 0.5f, rect.bottom - 0.5f);
         ComPtr<ID2D1SolidColorBrush> safeOuterBrush;
         rt->CreateSolidColorBrush(
-            isDark ? D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f)
+            isDark ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.42f)
                    : D2D1::ColorF(15.0f / 255.0f, 23.0f / 255.0f, 42.0f / 255.0f, 0.13f),
             safeOuterBrush.GetAddressOf());
         if (safeOuterBrush) {
+            if (isDark) {
+                const auto innerHiRect = D2D1::RectF(rect.left + 1.4f, rect.top + 1.4f, rect.right - 1.4f, rect.bottom - 1.4f);
+                if (innerHiRect.right > innerHiRect.left && innerHiRect.bottom > innerHiRect.top) {
+                    const float innerHiR = (std::max)(1.0f, radius - 1.4f);
+                    safeOuterBrush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f));
+                    rt->DrawRoundedRectangle(D2D1::RoundedRect(innerHiRect, innerHiR, innerHiR), safeOuterBrush.Get(), 1.0f);
+                }
+                safeOuterBrush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.42f));
+            }
             const float safeR = (std::max)(1.0f, radius - 0.5f);
             rt->DrawRoundedRectangle(D2D1::RoundedRect(safeOuterRect, safeR, safeR), safeOuterBrush.Get(), 1.0f);
         }
@@ -1265,16 +1295,27 @@ void FloatingGlassBar::drawOpaqueGlassSurface(
         }
     }
 
-    // 4. 细腻内分离外框丝（确保白底与暗底均有精致边界感）
+    // 4. 细腻双环分离外框丝（深色最外 0.5px 暗收边 + 内缩 1.4px 微白高光，确保纯白网页与深暗壁纸均干脆利落）
     const D2D1_RECT_F safeOuterRect = D2D1::RectF(
         rect.left + 0.5f, rect.top + 0.5f,
         rect.right - 0.5f, rect.bottom - 0.5f);
     ComPtr<ID2D1SolidColorBrush> safeOuterBrush;
     rt->CreateSolidColorBrush(
-        isDark ? D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f)
+        isDark ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.42f)
                : D2D1::ColorF(15.0f / 255.0f, 23.0f / 255.0f, 42.0f / 255.0f, 0.13f),
         safeOuterBrush.GetAddressOf());
     if (safeOuterBrush) {
+        if (isDark) {
+            const D2D1_RECT_F innerHiRect = D2D1::RectF(
+                rect.left + 1.4f, rect.top + 1.4f,
+                rect.right - 1.4f, rect.bottom - 1.4f);
+            if (innerHiRect.right > innerHiRect.left && innerHiRect.bottom > innerHiRect.top) {
+                const float innerHiR = (std::max)(1.0f, radius - 1.4f);
+                safeOuterBrush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f));
+                rt->DrawRoundedRectangle(D2D1::RoundedRect(innerHiRect, innerHiR, innerHiR), safeOuterBrush.Get(), 1.0f);
+            }
+            safeOuterBrush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.42f));
+        }
         const float safeR = (std::max)(1.0f, radius - 0.5f);
         rt->DrawRoundedRectangle(D2D1::RoundedRect(safeOuterRect, safeR, safeR), safeOuterBrush.Get(), 1.0f);
     }

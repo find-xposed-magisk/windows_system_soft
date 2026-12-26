@@ -14306,6 +14306,113 @@ TEST(QuickLookXyplorerAdapterTest, CopyDataPayloadEncodingReplyParsingAndLiveLoo
     }
 }
 
+TEST(QuickLookXyplorerAdapterTest, CrossThreadSyncCopyDataNoDeadlockAndActiveCaretGuardIssue573) {
+    using tools3000::core::QuickLookSelectionRegistry;
+    using tools3000::core::XyplorerIntegrationClient;
+    namespace fs = std::filesystem;
+
+    // 1. Caret 门控回归：隐藏或非当前焦点控件残留的 VB6 Caret 绝不可误杀空格预览；
+    //    仅当可见且归属当前焦点控件或其子控件时才放行给文本输入
+    EXPECT_FALSE(QuickLookSelectionRegistry::isBlockingCaretWindow(false, true, true, true));
+    EXPECT_FALSE(QuickLookSelectionRegistry::isBlockingCaretWindow(true, false, true, true));
+    EXPECT_FALSE(QuickLookSelectionRegistry::isBlockingCaretWindow(true, true, true, false));
+    EXPECT_TRUE(QuickLookSelectionRegistry::isBlockingCaretWindow(true, true, true, true));
+    EXPECT_TRUE(QuickLookSelectionRegistry::isBlockingCaretWindow(true, true, false, false));
+
+    // 2. XYplorer 28.x 新增非 DC 后缀容器与标准列表控件白名单校验（文本输入类仍严拦）
+    EXPECT_TRUE(XyplorerIntegrationClient::isXyplorerWindow(L"ThunderRT6Form", L"xyplorer.exe"));
+    for (const wchar_t* cls : {L"ThunderRT6PictureBox", L"ThunderRT6UserControl",
+                               L"ThunderRT6Frame", L"ThunderRT6Form", L"ListViewWndClass"}) {
+        EXPECT_TRUE(XyplorerIntegrationClient::isXyplorerFileListClass(cls)) << cls;
+        EXPECT_TRUE(XyplorerIntegrationClient::evaluateFastPath(
+            L"ThunderRT6FormDC", L"xyplorer.exe", cls, /*hasCaret=*/false, /*inMenuMode=*/false)) << cls;
+    }
+    EXPECT_FALSE(XyplorerIntegrationClient::isXyplorerFileListClass(L"ThunderRT6TextBox"));
+    EXPECT_FALSE(XyplorerIntegrationClient::isXyplorerFileListClass(L"Edit"));
+
+    // 3. 真实跨线程双向同步 WM_COPYDATA 交换回归测试（Issue #573 根因防回退）：
+    //    模拟 XYplorer 在独立线程的 WM_COPYDATA 回调中同步 SendMessageW 回发给调用线程的 replyHwnd；
+    //    若发送端误用 SMTO_BLOCK 会导致必然互锁超时，使用 SMTO_NORMAL 则毫秒级成功返回。
+    std::error_code ec;
+    const fs::path tmpDir = fs::temp_directory_path(ec) /
+        (L"t3k_ql_xy573_" + std::to_wstring(GetCurrentProcessId()));
+    fs::remove_all(tmpDir, ec);
+    ASSERT_TRUE(fs::create_directories(tmpDir, ec));
+    struct TmpGuard {
+        fs::path dir;
+        ~TmpGuard() { std::error_code rmEc; fs::remove_all(dir, rmEc); }
+    } tmpGuard{tmpDir};
+    const fs::path sampleFile = tmpDir / L"xyplorer_28_preview.png";
+    { std::ofstream(sampleFile) << "png"; }
+
+    struct CrossThreadServer {
+        std::wstring replyPath;
+        std::atomic<HWND> hwnd{nullptr};
+        std::atomic<DWORD> tid{0};
+        HANDLE readyEvent = nullptr;
+    } server{};
+    server.replyPath = sampleFile.wstring();
+    server.readyEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    ASSERT_NE(server.readyEvent, nullptr);
+
+    std::thread serverThread([&server]() {
+        server.tid.store(GetCurrentThreadId(), std::memory_order_release);
+        const wchar_t* kCls = L"T3K_MockXyplorerCrossThread573";
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.lpszClassName = kCls;
+        wc.lpfnWndProc = [](HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) -> LRESULT {
+            if (msg == WM_COPYDATA) {
+                auto* st = reinterpret_cast<CrossThreadServer*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+                HWND replyTarget = reinterpret_cast<HWND>(wParam);
+                if (st && replyTarget && IsWindow(replyTarget)) {
+                    COPYDATASTRUCT back{};
+                    back.dwData = XyplorerIntegrationClient::kResolveAndReturnDwData;
+                    back.cbData = static_cast<DWORD>(st->replyPath.size() * sizeof(wchar_t));
+                    back.lpData = const_cast<wchar_t*>(st->replyPath.data());
+                    SendMessageW(replyTarget, WM_COPYDATA, reinterpret_cast<WPARAM>(hwnd),
+                                 reinterpret_cast<LPARAM>(&back));
+                    return TRUE;
+                }
+                return FALSE;
+            }
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+        };
+        (void)RegisterClassExW(&wc);
+        HWND wnd = CreateWindowExW(
+            0, kCls, L"Mock XYplorer CrossThread", WS_POPUP,
+            0, 0, 10, 10, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
+        if (wnd) {
+            SetWindowLongPtrW(wnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&server));
+        }
+        server.hwnd.store(wnd, std::memory_order_release);
+        SetEvent(server.readyEvent);
+
+        MSG msg{};
+        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        if (wnd) DestroyWindow(wnd);
+    });
+
+    ASSERT_EQ(WaitForSingleObject(server.readyEvent, 3000), WAIT_OBJECT_0);
+    CloseHandle(server.readyEvent);
+    HWND remoteHwnd = server.hwnd.load(std::memory_order_acquire);
+    ASSERT_NE(remoteHwnd, nullptr);
+
+    const auto reply = XyplorerIntegrationClient::exchangeSelectedItemsWithTestWindow(
+        remoteHwnd, 250, /*requireExistingOnDisk=*/true);
+
+    PostThreadMessageW(server.tid.load(std::memory_order_acquire), WM_QUIT, 0, 0);
+    serverThread.join();
+
+    EXPECT_TRUE(reply.ipcSucceeded);
+    ASSERT_EQ(reply.selectedPaths.size(), 1u);
+    EXPECT_EQ(fs::path(reply.selectedPaths[0]), sampleFile);
+}
+
 TEST(QuickLookXyplorerAdapterTest, AdapterToggleBitmaskConfigAndIpcRoundTrip) {
     using tools3000::core::ConfigManager;
     using tools3000::core::MessageBridge;

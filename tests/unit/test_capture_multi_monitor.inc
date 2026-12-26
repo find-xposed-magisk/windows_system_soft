@@ -1334,13 +1334,27 @@ TEST(CaptureMultiMonitorPolicyTest, LuminosityCorridorAndContrast) {
             EXPECT_GE(wcagCr(safe, darkBg), 5.5);
         }
 
+        const D2D1_COLOR_F lightCorridorWorst = D2D1::ColorF(0xE6E9EEu, 1.0f);
+        const D2D1_COLOR_F darkCorridorWorst = D2D1::ColorF(0x282B33u, 1.0f);
         for (bool isDark : {false, true}) {
+            const D2D1_COLOR_F worstBg = isDark ? darkCorridorWorst : lightCorridorWorst;
             for (const char* accentName : {"blue", "cyan", "amber", "mint", "coral", "violet"}) {
                 const auto pal = FloatingGlassBar::resolveThemePaletteForState(isDark, false, "solid", accentName);
                 EXPECT_GE(wcagCr(pal.accentText, pal.panelBg), 5.5)
                     << "isDark=" << isDark << " accent=" << accentName;
+                EXPECT_GE(wcagCr(pal.accentText, worstBg), 5.5)
+                    << "worstCorridor isDark=" << isDark << " accent=" << accentName;
             }
         }
+        // 深色模式次要提示/快捷键字在压纯白网页毛玻璃最亮上界 #282B33 时仍保持 >= 5.5:1 清晰度
+        const auto darkPal = FloatingGlassBar::resolveThemePaletteForState(true, false, "acrylic", "blue");
+        const float ma = darkPal.mutedText.a;
+        const D2D1_COLOR_F compositedDarkMuted = D2D1::ColorF(
+            darkPal.mutedText.r * ma + darkCorridorWorst.r * (1.0f - ma),
+            darkPal.mutedText.g * ma + darkCorridorWorst.g * (1.0f - ma),
+            darkPal.mutedText.b * ma + darkCorridorWorst.b * (1.0f - ma),
+            1.0f);
+        EXPECT_GE(wcagCr(compositedDarkMuted, darkCorridorWorst), 5.5);
     }
 
     // 6. 实机 Direct2D 离屏像素验证：浅色纯净实底在纯黑幕布上 100% 纯白 #FFFFFF 零漏黑且无发毛外白光环
