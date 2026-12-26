@@ -538,10 +538,10 @@ void CaptureOverlay::startSelection(
             m_state.recordSetup.microphoneDeviceId.clear();
         }
     }
-    m_state.recordSetup.studioMode = config.get<bool>("/recording/studioMode", true);
+    const bool defaultStudioMode = config.get<bool>("/recording/studioMode", true);
     const bool autoZoomCfg = config.get<bool>("/recording/studioAutoZoom", true);
     const int savedZoomMode = std::clamp(config.get<int>("/recording/studioZoomMode", autoZoomCfg ? 1 : 0), 0, 2);
-    m_state.recordSetup.zoomEffectMode = (m_state.recordSetup.studioMode && autoZoomCfg) ? (savedZoomMode == 0 ? 1 : savedZoomMode) : 0;
+    m_state.recordSetup.initStudioSessionFromDefaults(defaultStudioMode, autoZoomCfg, savedZoomMode);
     m_state.recordSetup.countdownSeconds = std::clamp(config.get<int>("/recording/countdownSeconds", 3), 0, 10);
     m_state.recordSetup.hideDesktopIcons = config.get<bool>("/recording/hideDesktopIcons", false);
     m_state.recordSetup.hideTaskbar = config.get<bool>("/recording/hideTaskbar", false);

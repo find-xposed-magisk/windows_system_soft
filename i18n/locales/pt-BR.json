@@ -652,7 +652,7 @@
     "beautyShellDefaultDesc": "Envolve automaticamente as capturas salvas com fundos em gradiente, cantos arredondados e sombras suaves",
     "beautyShellStyle": "Estilo de moldura",
     "beautyShellStyleDesc": "Use Fundo de tela para capturas grandes ou Janela macOS para cartões pequenos (exclusivos)",
-    "beautyStyleCanvas": "Fundo de tela (Grande)",
+    "beautyStyleCanvas": "Tela de fundo",
     "beautyStyleMacOsWindow": "Janela macOS (Pequena)",
     "beautyShellMacTheme": "Aparência da barra",
     "beautyShellMacThemeDesc": "Controla o tom da barra superior e a amostragem automática no modo Janela macOS",
@@ -834,6 +834,10 @@
     "overlayRendererAuto": "Automático (recomendado)",
     "overlayRendererDcomp": "DirectComposition",
     "overlayRendererSoftware": "Software (D2D)",
+    "floatingOverlayStyle": "Superfície das barras e menus de pins",
+    "floatingOverlayStyleDesc": "Aplica-se às barras de captura, gravação, captura com rolagem e menus de contexto dos pins; Sólido oferece contraste máximo sobre janelas escuras, enquanto Vidro fosco adiciona difusão suave de alta luminância (não altera a janela principal de configurações)",
+    "floatingOverlayStyleSolid": "Sólido puro (Padrão)",
+    "floatingOverlayStyleFrosted": "Vidro fosco óptico",
     "pinShortcutsTitle": "Global Pin Controls",
     "reuseCaptureWatermark": "Reuse Screenshot Watermark Settings in Studio",
     "reuseCaptureWatermarkDesc": "Automatically apply the screenshot watermark configuration above without maintaining a duplicate form",
@@ -841,10 +845,10 @@
     "pinDoubleClickActionTitle": "Ação ao clicar duas vezes no pin",
     "pinDoubleClickActionDesc": "Escolha o que acontece ao dar clique duplo em um pin na área de trabalho (ao escolher Fechar ou Recolher, você ainda pode arrastar para selecionar texto OCR; pins recolhidos sempre expandem primeiro).",
     "pinFoldThumbnailModeTitle": "Estilo da miniatura do pin recolhido",
-    "pinFoldThumbnailModeDesc": "Define o enquadramento e a proporção dos pins recolhidos: o modo Inteligente mantém imagens comuns inteiras sem cortes, reduz margens uniformes excessivas e destaca a faixa principal em capturas muito altas ou largas; também oferece Imagem Completa e Recorte de Canto no estilo Snipaste",
+    "pinFoldThumbnailModeDesc": "Define o enquadramento e a proporção dos pins recolhidos: o modo Inteligente mantém imagens comuns inteiras sem cortes, reduz margens uniformes excessivas e destaca a faixa principal em capturas muito altas ou largas; também oferece Imagem Completa e recorte do canto superior esquerdo",
     "pinFoldThumbnailModeSmart": "Miniatura inteligente completa (Recomendado)",
     "pinFoldThumbnailModeFull": "Imagem completa (Sem recorte)",
-    "pinFoldThumbnailModeCorner": "Recorte de canto (Estilo Snipaste)",
+    "pinFoldThumbnailModeCorner": "Recorte de canto (Superior esquerdo)",
     "pinFoldHoverPeekTitle": "Pré-visualização rápida ao passar o mouse",
     "pinFoldHoverPeekDesc": "Ao manter o cursor por ~0,35 s sobre a miniatura de um pin recolhido, exibe ao lado uma prévia da imagem inteira sem roubar foco e com cliques vazados",
     "pinMiddleClickActionTitle": "Ação ao clicar com o botão do meio no pin",
@@ -974,7 +978,23 @@
     "editableLayersCacheEmpty": "Nenhum cache local de camadas (limite 100 itens / 120 MB)",
     "clearEditableLayersBtn": "Limpar cache de camadas",
     "clearEditableLayersDone": "{{count}} item(ns) de cache de camadas limpo(s), {{size}} liberados",
-    "clearEditableLayersNone": "Nenhum cache local de camadas para limpar"
+    "clearEditableLayersNone": "Nenhum cache local de camadas para limpar",
+    "beautyStyleMacosWindow": "Janela macOS",
+    "beautyStyleMinimalFrame": "Moldura mínima",
+    "beautyStyleTornEdge": "Borda rasgada",
+    "beautyMinimalBorderTitle": "Mostrar borda fina de 1px",
+    "beautyMinimalBorderDesc": "Adiciona uma borda sutil de 1px para evitar fusão em fundos claros (ao menos borda ou sombra permanece ativa)",
+    "beautyMinimalShadowTitle": "Mostrar sombra suave",
+    "beautyMinimalShadowDesc": "Adiciona uma sombra suave em camadas na saída PNG transparente (ao menos borda ou sombra permanece ativa)",
+    "beautyTornEdgesTitle": "Lados da borda rasgada",
+    "beautyTornEdgesDesc": "Escolha quais lados recebem o contorno orgânico de papel rasgado",
+    "beautyTornBottom": "Inferior",
+    "beautyTornTop": "Superior",
+    "beautyTornLeft": "Esquerdo",
+    "beautyTornRight": "Direito",
+    "beautyTornTopBottom": "Superior e inferior",
+    "beautyTornLeftRight": "Esquerdo e direito",
+    "beautyTornAll": "Todos os lados"
   },
   "history": {
     "title": "Histórico de Capturas",
@@ -1149,7 +1169,9 @@
     "gifLoopOnce": "Reproduzir uma vez (sem loop)",
     "gifShowProgressBar": "Exibir barra de progresso no GIF",
     "gifShowProgressBarDesc": "Desenha uma barra de progresso discreta na parte inferior do GIF para identificar início e fim",
-    "quickFullscreenShortcutDesc": "Pula a tela de seleção e inicia ou para imediatamente a gravação em tela cheia no monitor do cursor (sem atalho por padrão)"
+    "quickFullscreenShortcutDesc": "Pula a tela de seleção e inicia ou para imediatamente a gravação em tela cheia no monitor do cursor (sem atalho por padrão)",
+    "copyToClipboard": "Copiar arquivo de vídeo automaticamente",
+    "copyToClipboardDesc": "Copia automaticamente o arquivo de vídeo salvo (CF_HDROP) após a gravação ou exportação do Estúdio para colar com Ctrl+V"
   },
   "ocr": {
     "title": "Configurações de OCR de Texto",
@@ -5635,7 +5657,9 @@
       "mmRestoreTrayToast": "Todas as janelas da bandeja foram restauradas",
       "recordHotkeyTip": "Clique para gravar ou alterar atalho (Esc cancela)",
       "wmHotkeysTitle": "Atalhos do gerenciador de janelas"
-    }
+    },
+    "snapTriggerAlways": "Sempre ao arrastar",
+    "snapTriggerAlwaysHint": "Arraste qualquer janela diretamente para exibir as zonas de encaixe; clique nas miniaturas abaixo para alternar o layout"
   },
   "hotkeysPage": {
     "searchPlaceholder": "Filtrar por recurso ou atalho (ex.: Win, F1, Captura)...",
@@ -11911,7 +11935,7 @@
     "resetStartedToast": "Restauração da pasta padrão iniciada. O Tools3000 reiniciará automaticamente após a verificação.",
     "errUncNetworkPath": "Caminhos de rede (UNC) não são suportados. Selecione uma pasta em um disco local.",
     "errDriveRoot": "Não é possível selecionar a raiz da unidade diretamente. Crie ou escolha uma subpasta.",
-    "errSystemProtectedDir": "Pastas protegidas do sistema (como Windows ou Program Files) não podem ser usadas. Escolha outro local.",
+    "errSystemProtectedDir": "Não é possível usar pastas protegidas do sistema (por exemplo, Windows, Program Files), a pasta de instalação do aplicativo ou a raiz do perfil do usuário. Escolha uma pasta separada.",
     "errSameDirectory": "A pasta selecionada já é a pasta de dados atual.",
     "errInsideCurrentDir": "A pasta de destino não pode estar dentro da pasta de dados atual. Escolha outro local.",
     "errContainsCurrentDir": "A pasta de destino não pode conter a pasta de dados atual. Escolha outro local.",

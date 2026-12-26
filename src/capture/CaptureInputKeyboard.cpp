@@ -1571,15 +1571,18 @@ LRESULT CaptureInput::handleKeyAndWheelMessage(HWND hwnd, UINT msg, WPARAM wPara
                             m_state->activeElement->fontSize = newPhysSize;
                             m_state->activeElement->textRenderSize = cv::Size(0, 0);
                             m_renderer->markMarkupDirty();
-                            tools3000::core::ConfigManager::instance().set<double>(
-                                "/capture/markup/text/fontSize",
-                                std::clamp(static_cast<double>(newPhysSize / curDpi), 10.0, 144.0));
+                            const double newLogical = std::clamp(static_cast<double>(newPhysSize / curDpi), 10.0, 144.0);
+                            m_state->familyText.strokeWidth = static_cast<int>(std::lround(newLogical));
+                            if (m_state->currentTool == MarkupTool::Text) m_state->currentStrokeWidth = m_state->familyText.strokeWidth;
+                            tools3000::core::ConfigManager::instance().set<double>("/capture/markup/text/fontSize", newLogical);
                         } else {
                             const float curLogical = static_cast<float>(
                                 tools3000::core::ConfigManager::instance().get<double>(
                                     "/capture/markup/text/fontSize", 18.0));
                             const float newLogical = std::clamp(
                                 curLogical + static_cast<float>(decision.intDelta * 2), 10.0f, 144.0f);
+                            m_state->familyText.strokeWidth = static_cast<int>(std::lround(newLogical));
+                            if (m_state->currentTool == MarkupTool::Text) m_state->currentStrokeWidth = m_state->familyText.strokeWidth;
                             tools3000::core::ConfigManager::instance().set<double>(
                                 "/capture/markup/text/fontSize", static_cast<double>(newLogical));
                         }
@@ -1613,6 +1616,8 @@ LRESULT CaptureInput::handleKeyAndWheelMessage(HWND hwnd, UINT msg, WPARAM wPara
                             m_renderer->markMarkupDirty();
                         }
                     }
+                    m_state->saveCurrentToToolFamily(m_state->currentTool);
+                    saveUserMarkupPreferences(*m_state);
                     m_state->toolbarLayoutValid = false;
                     m_renderer->invalidate();
                     return 0;
@@ -1641,6 +1646,8 @@ LRESULT CaptureInput::handleKeyAndWheelMessage(HWND hwnd, UINT msg, WPARAM wPara
                             m_renderer->markMarkupDirty();
                         }
                     }
+                    m_state->saveCurrentToToolFamily(m_state->currentTool);
+                    saveUserMarkupPreferences(*m_state);
                     m_state->toolbarLayoutValid = false;
                     m_renderer->invalidate();
                     return 0;
@@ -1648,14 +1655,15 @@ LRESULT CaptureInput::handleKeyAndWheelMessage(HWND hwnd, UINT msg, WPARAM wPara
                 case CaptureShortcutAction::ToggleBeautyShell: {
                     const bool zh = tools3000::core::isUiLanguageChinese();
                     m_state->beautyShell.enabled = !m_state->beautyShell.enabled;
-                    tools3000::core::ConfigManager::instance().set<bool>(
-                        "/capture/beautyShellEnabled", m_state->beautyShell.enabled);
+                    saveBeautyShellPreferences(m_state->beautyShell);
                     if (!m_state->beautyShell.enabled &&
                         (m_state->dropdownMenu.type == DropdownType::BeautyShellStyle ||
                          m_state->dropdownMenu.type == DropdownType::BeautyShellMacTheme ||
                          m_state->dropdownMenu.type == DropdownType::BeautyShellBg ||
                          m_state->dropdownMenu.type == DropdownType::BeautyShellPadding ||
-                         m_state->dropdownMenu.type == DropdownType::BeautyShellRadius)) {
+                         m_state->dropdownMenu.type == DropdownType::BeautyShellRadius ||
+                         m_state->dropdownMenu.type == DropdownType::BeautyShellTornEdges ||
+                         m_state->dropdownMenu.type == DropdownType::BeautyShellMinimalStyle)) {
                         closeDropdownMenu(*m_state, false);
                     }
                     m_state->loupeToastUntil = GetTickCount() + 1500;
